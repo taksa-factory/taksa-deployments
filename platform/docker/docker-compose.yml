@@ -1,0 +1,116 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:14
+    environment:
+      POSTGRES_USER: ory
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: ory
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ory"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  kratos-migrate:
+    image: oryd/kratos:v1.1.0
+    environment:
+      - DSN=postgres://ory:secret@postgres:5432/ory?sslmode=disable
+    volumes:
+      - ./kratos:/etc/config/kratos
+    command: -c /etc/config/kratos/kratos.yml migrate sql -e --yes
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  kratos:
+    image: oryd/kratos:v1.1.0
+    ports:
+      - "4433:4433"
+      - "4434:4434"
+    environment:
+      - DSN=postgres://ory:secret@postgres:5432/ory?sslmode=disable
+    volumes:
+      - ./kratos:/etc/config/kratos
+    command: serve -c /etc/config/kratos/kratos.yml --dev
+    depends_on:
+      - kratos-migrate
+    restart: unless-stopped
+
+  hydra-migrate:
+    image: oryd/hydra:v2.2.0
+    environment:
+      - DSN=postgres://ory:secret@postgres:5432/ory?sslmode=disable
+    command: migrate sql -e --yes
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  hydra:
+    image: oryd/hydra:v2.2.0
+    ports:
+      - "4444:4444"
+      - "4445:4445"
+    environment:
+      - DSN=postgres://ory:secret@postgres:5432/ory?sslmode=disable
+      - URLS_SELF_ISSUER=http://localhost:4444
+      - URLS_CONSENT=http://localhost:3000/consent
+      - URLS_LOGIN=http://localhost:3000/login
+      - SECRETS_SYSTEM=youReallyNeedToChangeThis
+    command: serve all --dev
+    depends_on:
+      - hydra-migrate
+    restart: unless-stopped
+
+  keto-migrate:
+    image: oryd/keto:v0.11.1
+    environment:
+      - DSN=postgres://ory:secret@postgres:5432/ory?sslmode=disable
+    volumes:
+      - ./keto:/etc/config/keto
+    command: migrate up --yes --config /etc/config/keto/keto.yml
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  keto:
+    image: oryd/keto:v0.11.1
+    ports:
+      - "4466:4466"
+      - "4467:4467"
+    environment:
+      - DSN=postgres://ory:secret@postgres:5432/ory?sslmode=disable
+    volumes:
+      - ./keto:/etc/config/keto
+    command: serve --config /etc/config/keto/keto.yml
+    depends_on:
+      - keto-migrate
+    restart: unless-stopped
+
+  swagger-ui:
+    image: swaggerapi/swagger-ui
+    container_name: ory-swagger
+    ports:
+      - "8080:8080"
+    environment:
+      SWAGGER_JSON_URL: https://raw.githubusercontent.com/ory/kratos/master/spec/api.json
+    restart: unless-stopped
+
+  kratos-selfservice-ui:
+    image: oryd/kratos-selfservice-ui-node:latest
+    ports:
+      - "3000:3000"
+    environment:
+      - KRATOS_PUBLIC_URL=http://kratos:4433
+      - KRATOS_BROWSER_URL=http://localhost:4433
+    depends_on:
+      - kratos
+    restart: unless-stopped
+
+volumes:
+  pgdata:

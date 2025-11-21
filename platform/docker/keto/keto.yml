@@ -1,0 +1,18 @@
+dsn: postgres://ory:secret@postgres:5432/ory?sslmode=disable
+
+serve:
+  read:
+    host: 0.0.0.0
+    port: 4466
+  write:
+    host: 0.0.0.0
+    port: 4467
+
+namespaces:
+  - id: 0
+    name: Role
+  - id: 1
+    name: Resource
+
+log:
+  level: info
